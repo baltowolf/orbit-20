@@ -1,0 +1,9 @@
+node_modules/
+*.sqlite*
+test-results/
+playwright-report/
+*.apk
+.env
+www/config.js
+*.log
+check*.png
