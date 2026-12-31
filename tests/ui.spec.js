@@ -7,6 +7,11 @@ test("tutorial, AI, private pass and play, online invite", async ({
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const click = (id) => page.locator('[data-id="' + id + '"]').click();
+  // Use the isolated SQLite backend, never the public queue in CI.
+  const local = () => {
+    localStorage.host = location.origin;
+  };
+  await page.addInitScript(local);
   await page.goto("/");
   await click("pick+4");
   await click("stop");
@@ -28,6 +33,7 @@ test("tutorial, AI, private pass and play, online invite", async ({
     /[A-F0-9]{10}/,
   )[0];
   const friend = await browser.newPage();
+  await friend.addInitScript(local);
   await friend.goto(page.url());
   for (const id of ["skip", "lobby"])
     await friend.locator('[data-id="' + id + '"]').click();

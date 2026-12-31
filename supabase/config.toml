@@ -1,0 +1,3 @@
+[functions.orbit]
+verify_jwt = false
+entrypoint = "./functions/orbit/index.js"

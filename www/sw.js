@@ -1,4 +1,4 @@
-const key = "orbit-1";
+const key = "orbit-2";
 self.oninstall = (e) =>
   e.waitUntil(
     caches
@@ -26,6 +26,10 @@ self.onfetch = (e) => {
     new URL(e.request.url).origin === location.origin
   )
     e.respondWith(
-      caches.match(e.request).then((hit) => hit || fetch(e.request)),
+      caches
+        .open(key)
+        .then((c) => c.match(e.request))
+        .then((hit) => hit || fetch(e.request)),
     );
 };
+self.onactivate = (e) => e.waitUntil(caches.delete("orbit-1"));

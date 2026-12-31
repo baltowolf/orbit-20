@@ -229,7 +229,11 @@ function help() {
     btn("close", "Понятно", "primary");
   dialog.showModal();
 }
-const endpoint = () => ls.host || (native ? "" : location.origin);
+const cloud = "https://gxhbfxhtsrogkrklajps.supabase.co/functions/v1/orbit";
+const endpoint = () => ls.host || cloud;
+let listing = false,
+  queued = null,
+  nextPoll = 0;
 function lobby() {
   main.innerHTML =
     header() +
@@ -240,9 +244,10 @@ function lobby() {
     btn("join", "Войти") +
     '</div><h3>Мои партии</h3><div id="rows"></div><details><summary>Сервер</summary><input id="host" placeholder="https://…">' +
     btn("save", "Подключиться") +
+    btn("default", "Вернуться на сервер Orbit 20", "link") +
     "</details></section>";
   $("#host").value = endpoint();
-  if (!endpoint()) $("details").open = true;
+
   refresh();
 }
 function refresh() {
@@ -292,13 +297,11 @@ function enter(row) {
 }
 async function request(data = { op: "list" }) {
   if (busy) {
-    if (data.op !== "list") message("Идёт обновление. Повторите ход.");
+    if (data.op !== "list" && listing && !queued) queued = data;
+    else if (data.op !== "list") message("Дождитесь ответа сервера");
     return;
   }
-  if (!endpoint()) {
-    if (data.op !== "list") message("Укажите адрес сервера");
-    return;
-  }
+  listing = data.op === "list";
   busy = true;
   try {
     const key = "key:" + endpoint();
@@ -309,7 +312,7 @@ async function request(data = { op: "list" }) {
       method: "POST",
       headers: { Authorization: "Bearer " + ls[key] },
       body: JSON.stringify(data),
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(18000),
     });
     const result = await res.json();
     if (
@@ -325,7 +328,9 @@ async function request(data = { op: "list" }) {
     )
       throw Error();
     if (!res.ok) {
+      if (res.status >= 500) throw Error();
       message(result.error || "Ошибка запроса");
+      if (data.op === "play") queued = { op: "list" };
       return;
     }
     rows = result;
@@ -341,11 +346,33 @@ async function request(data = { op: "list" }) {
     if (mode === "lobby") refresh();
   } finally {
     busy = false;
+    nextPoll = Date.now() + (error ? 20000 : 5000);
+    if (queued) {
+      const next = queued;
+      queued = null;
+      request(next);
+    }
   }
 }
-setInterval(() => {
-  if (!document.hidden && ["lobby", "online"].includes(mode)) request();
-}, 5000);
+function poll(force = false) {
+  if (document.hidden || !["lobby", "online"].includes(mode) || busy) return;
+  if (!force) {
+    if (Date.now() < nextPoll) return;
+    if (!error && mode === "online" && (g.turn === me || ended())) return;
+    if (
+      !error &&
+      mode === "lobby" &&
+      !rows.some(
+        (r) => r.waiting || (!r.g.wins.includes(3) && r.me !== r.g.turn),
+      )
+    )
+      return;
+  }
+  request();
+}
+setInterval(() => poll(), 1000);
+document.addEventListener("visibilitychange", () => poll(true));
+window.addEventListener("online", () => poll(true));
 document.addEventListener("click", (e) => {
   const id = e.target.closest("button")?.dataset.id;
   if (!id) return;
@@ -381,13 +408,15 @@ document.addEventListener("click", (e) => {
   }
   if (["go", "stop"].includes(id))
     return act({ card: picked, sign, stop: id === "stop" });
-  if (id === "save") {
+  if (id === "save" || id === "default") {
     if (busy) return message("Дождитесь обновления");
     try {
-      const url = new URL($("#host").value);
+      const url = new URL(id === "default" ? cloud : $("#host").value.trim());
       if (url.protocol !== "https:" && url.origin !== location.origin)
         throw Error();
-      ls.host = url.origin;
+      if (url.href.replace(/\/$/, "") === cloud) delete ls.host;
+      else ls.host = url.origin;
+      $("#host").value = endpoint();
       rows = [];
       refresh();
       request();
